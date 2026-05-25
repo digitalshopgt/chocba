@@ -1,0 +1,95 @@
+version: "3.9"
+
+services:
+  # ─────────────────────────────────────────
+  # Base de datos PostgreSQL
+  # ─────────────────────────────────────────
+  db:
+    image: postgres:16-alpine
+    container_name: chocba_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: chocba_db
+      POSTGRES_USER: chocba_user
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-chocba_secreto_2024}
+    volumes:
+      - chocba_pgdata:/var/lib/postgresql/data
+    networks:
+      - chocba_net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U chocba_user -d chocba_db"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ─────────────────────────────────────────
+  # API Node.js + Express
+  # ─────────────────────────────────────────
+  api:
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+    container_name: chocba_api
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://chocba_user:${DB_PASSWORD:-chocba_secreto_2024}@db:5432/chocba_db
+      JWT_SECRET: ${JWT_SECRET:-cambiar-este-secreto-en-produccion-min-32-chars!}
+      JWT_EXPIRES_IN: 7d
+      NODE_ENV: production
+      PORT: 3001
+      IVA_RATE: "0.12"
+      FRONTEND_URL: ${FRONTEND_URL:-http://localhost}
+    networks:
+      - chocba_net
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3001/api/health || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  # ─────────────────────────────────────────
+  # Frontend React (Nginx)
+  # ─────────────────────────────────────────
+  web:
+    build:
+      context: ./apps/web
+      dockerfile: Dockerfile
+    container_name: chocba_web
+    restart: unless-stopped
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "${WEB_PORT:-80}:80"
+    networks:
+      - chocba_net
+
+  # ─────────────────────────────────────────
+  # Migrador: corre migrate + seed y termina
+  # ─────────────────────────────────────────
+  migrator:
+    build:
+      context: ./apps/api
+      dockerfile: Dockerfile
+    container_name: chocba_migrator
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://chocba_user:${DB_PASSWORD:-chocba_secreto_2024}@db:5432/chocba_db
+    command: ["sh", "-c", "npx prisma migrate deploy && npx ts-node prisma/seed.ts"]
+    networks:
+      - chocba_net
+    restart: "no"
+
+volumes:
+  chocba_pgdata:
+    driver: local
+
+networks:
+  chocba_net:
+    driver: bridge

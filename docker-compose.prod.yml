@@ -1,0 +1,17 @@
+# Configuración extendida para producción con HTTPS (Traefik)
+# Uso: docker-compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+version: "3.9"
+
+services:
+  web:
+    ports:
+      - "80:80"
+      - "443:443"
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.chocba.rule=Host(`tu-dominio.com`)"
+      - "traefik.http.routers.chocba.tls.certresolver=letsencrypt"
+
+  db:
+    # En producción, no exponer el puerto de BD al exterior
+    ports: []
